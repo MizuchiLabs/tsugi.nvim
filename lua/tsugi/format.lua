@@ -28,7 +28,7 @@
 local M = { fim = {}, nes = {} }
 
 ---Lines below the cursor line that go into a FIM prompt, per format.
-M.suffix = { mellum = 64, qwen = 12, seed = 64 }
+M.suffix = { mellum = 64, qwen = 12, seed = 64, quark = 64 }
 
 local function join(lines, first, last)
   return table.concat(lines, "\n", math.max(first, 1), math.min(last, #lines))
@@ -73,6 +73,21 @@ function M.fim.mellum(ctx)
       .. "<fim_prefix>"
       .. prefix
       .. "<fim_middle>",
+    stop = { "<fim_prefix>", "<fim_suffix>", "<fim_middle>", "<filename>" },
+    n_predict = 128,
+  }
+end
+
+---Quark: Mellum's tokens, laid out as its model card does. Other files come
+---most relevant first, and a prompt without them has no <filename> header.
+---@param ctx tsugi.Context
+---@return tsugi.Request
+function M.fim.quark(ctx)
+  local prefix, suffix = split_at_cursor(ctx, M.suffix.quark)
+  local chunks = vim.iter(ctx.chunks or {}):rev():totable()
+  local head = #chunks > 0 and chunk_blocks(chunks, "<filename>") .. "<filename>" .. ctx.path .. "\n" or ""
+  return {
+    prompt = head .. "<fim_suffix>" .. suffix .. "<fim_prefix>" .. prefix .. "<fim_middle>",
     stop = { "<fim_prefix>", "<fim_suffix>", "<fim_middle>", "<filename>" },
     n_predict = 128,
   }

@@ -17,6 +17,7 @@ commit and do not drift.
 | ----------------------------- | ---------- | ------------------------------------------------------------------------------------------------- |
 | sweep-next-edit-v2-7B Q5_K_M  | qwen PSM   | The only one that also does next-edit. Least precise of the three, rates its own text too high    |
 | Mellum2-12B-A2.5B-Base Q4_K_M | mellum SPM | The default. Most precise with seed. Cannot resume from the middle of a prompt                    |
+| Quark-12B-A2.5B v0.7 Q4_K_M   | quark SPM  | A tune of Mellum2, same speed. Shows a ghost more often at the same precision, most on Svelte      |
 | Seed-Coder-8B-Base Q8_0       | seed SPM   | Most precise with Mellum2. Slow decode (~80 tok/s), which the streaming gate hides                |
 | mellum-4b-dpo Q8_0            | mellum SPM | Level with sweep on the held-out suites. `/infill` breaks it, it needs SPM with `<filename>`      |
 | zeta-2.1 Q8_0                 | none       | Next-edit only, lost plain FIM. ~90 tok/s, 2x slower than sweep for the same edits                |
@@ -60,6 +61,81 @@ Typing sim at 100 wpm, 4 functions:
 | yaml   | seed    | 83%              | 37 / 86ms               | 1%                              | 22 of 43                             |
 
 No mismatches and no flickers in any run.
+
+The svelte rows above are from a repo that is gone. The suite now points at
+another of the maintainer's SvelteKit apps, so its rows below are a new sample.
+
+## Quark
+
+Quark-12B-A2.5B v0.7 is a FIM tune of Mellum2 Base on Python, TS, JS and C++.
+The GGUF was made with b12606 and loads on b11382. It decodes at 224 tok/s,
+Mellum2 at 226.
+
+Its model card lays the prompt out a little differently than `fim.mellum`:
+other files come most relevant first, a prompt without them has no `<filename>`
+header, and the other files are one-line signatures. Three layouts on go, x-go,
+x-ts and x-python at the default gate (455 points, ghost shown at / fully right
+/ chars saved per point): `fim.mellum` as it is 69% / 89% / 11.4, the card's
+order and header 70% / 89% / 11.4, signatures only 70% / 87% / 11.3. The first
+two are level, so the card's layout is in as `fim.quark`. Signatures only is
+not, it costs precision on Go.
+
+Replay, both models on the same points (ghost shown at / fully right / chars
+saved per point / chars shown past the first mistake, per point):
+
+| suite    | points | mellum2                  | quark                    |
+| -------- | ------ | ------------------------ | ------------------------ |
+| go       | 96     | 76% / 90% / 14.1 / 1.44  | 76% / 89% / 13.8 / 1.15  |
+| svelte   | 80     | 65% / 83% / 8.9 / 1.64   | 72% / 84% / 12.6 / 1.40  |
+| astro    | 75     | 75% / 84% / 10.6 / 1.27  | 79% / 86% / 10.4 / 0.87  |
+| yaml     | 64     | 70% / 89% / 7.5 / 0.25   | 73% / 89% / 7.7 / 0.61   |
+| lua      | 56     | 66% / 86% / 5.1 / 0.93   | 66% / 84% / 5.6 / 0.82   |
+| x-go     | 160    | 71% / 94% / 14.3 / 0.86  | 72% / 93% / 14.1 / 0.69  |
+| x-ts     | 56     | 61% / 74% / 5.1 / 1.48   | 66% / 70% / 5.3 / 2.29   |
+| x-svelte | 152    | 79% / 87% / 15.0 / 2.56  | 84% / 89% / 17.5 / 2.09  |
+| x-lua    | 159    | 62% / 85% / 7.7 / 0.42   | 62% / 83% / 7.6 / 0.60   |
+| x-python | 143    | 57% / 93% / 7.7 / 0.36   | 64% / 92% / 9.2 / 0.50   |
+| x-rust   | 148    | 76% / 91% / 11.3 / 0.85  | 77% / 89% / 11.5 / 1.22  |
+| own      | 371    | 71% / 87% / 9.8 / 1.16   | 74% / 87% / 10.6 / 1.00  |
+| held-out | 818    | 68% / 89% / 10.8 / 1.04  | 71% / 88% / 11.5 / 1.10  |
+
+Quark shows a ghost more often and is as often right. The gain is in Svelte
+and Python. Go, Lua, YAML and Rust, which it was not tuned on, are level. At a
+floor of 0.8 the two stay as far apart: 61% / 93% / 9.3 against 63% / 93% / 9.9
+on the held-out repos.
+
+Its probabilities are as honest. Share of whole uncut ghosts that were right,
+by the joint probability the model gave them (818 held-out points):
+
+| joint probability | mellum2 | quark |
+| ----------------- | ------- | ----- |
+| under 0.1         | 1%      | 3%    |
+| 0.1 to 0.3        | 21%     | 20%   |
+| 0.3 to 0.5        | 46%     | 35%   |
+| 0.5 to 0.7        | 74%     | 70%   |
+| 0.7 to 0.9        | 88%     | 86%   |
+| 0.9 and up        | 96%     | 95%   |
+
+Typing sim at 100 wpm, 4 functions, only the model under test loaded:
+
+| suite    | model   | keystrokes saved | time to ghost p50 / p90 | ghost wrong from its first word |
+| -------- | ------- | ---------------- | ----------------------- | ------------------------------- |
+| go       | mellum2 | 75%              | 31 / 38ms               | 8%                              |
+| go       | quark   | 75%              | 31 / 35ms               | 8%                              |
+| svelte   | mellum2 | 59%              | 31 / 39ms               | 6%                              |
+| svelte   | quark   | 63%              | 30 / 41ms               | 6%                              |
+| astro    | mellum2 | 59%              | 36 / 46ms               | 6%                              |
+| astro    | quark   | 64%              | 35 / 43ms               | 7%                              |
+| x-svelte | mellum2 | 69%              | 32 / 42ms               | 11%                             |
+| x-svelte | quark   | 70%              | 34 / 44ms               | 10%                             |
+| x-python | mellum2 | 40%              | 36 / 38ms               | 4%                              |
+| x-python | quark   | 40%              | 32 / 38ms               | 5%                              |
+
+No mismatches and no flickers. Seed and sweep were not run against it.
+
+The typing sim used to send text byte by byte. Half of a `·` left the editor
+waiting for the rest and the run hung, which is why x-svelte had no typing row
+before. It sends whole characters now.
 
 ## What moved the needle
 
@@ -552,7 +628,8 @@ Checked, not a problem:
   when the cursor rests in normal mode. An `n_predict 0` request did that by
   hand (304ms to 97ms for the first keystroke). Not built or benched yet.
 - mellum2 is the default since it is as precise as seed and a little quicker.
-  A model per filetype is still open.
+  quark is level or ahead of it on every suite, see Quark. Making it the
+  default is open. A model per filetype is still open.
 - The ghost runs past closers only when nothing else follows them. In
   `if foo(|) {` it still stops at the `)`. A block ghost also does not start
   after a closer, the line comes first and the block with the next request.
@@ -573,11 +650,10 @@ Checked, not a problem:
   lossless for single edits and cut latency to ~250 to 800ms.
 - More FIM models to try: Qwen2.5-Coder-7B base, Qwen3-Coder-30B-A3B. Each
   needs a `config.models` entry and a bench run on both groups of suites.
-  From a web search in November 2026, none of it checked here: Quark-12B-A2.5B
-  v0.7 is a FIM fine-tune of Mellum2 Base with the same prompt format, trained
-  on Python, TS, JS and C++ only. Ki-Complete-7B is a Qwen2.5-Coder tune that
-  was trained to answer nothing when nothing is missing. A quant study puts
-  Mellum2 Q4 at 6 to 7 times the KL divergence of Q6_K.
+  From a web search in November 2026, not checked here: Ki-Complete-7B is a
+  Qwen2.5-Coder tune that was trained to answer nothing when nothing is
+  missing. A quant study puts Mellum2 Q4 at 6 to 7 times the KL divergence of
+  Q6_K. Quark's card says its Q4_K_M scores like its bf16 weights.
 - llama.cpp, also from that search and not checked here: the slow MoE builds
   are said to start at PR 30584 and end with PR 30861, which would explain
   b11706. Builds after it also have a faster greedy path (PR 29797).

@@ -307,7 +307,8 @@ for i = 1, math.min(assert(tonumber(opts.funcs)), #set.picked) do
       vim.wait(15)
     else
       chained = false
-      local c = truth:sub(pos, pos)
+      -- A whole character at once. Half of one leaves the editor waiting for the rest.
+      local c = truth:sub(pos, pos + vim.str_utf_end(truth, pos))
       local quoted
       if with_pairs then
         local line = truth:sub(1, pos - 1):match "[^\n]*$"
@@ -316,8 +317,8 @@ for i = 1, math.min(assert(tonumber(opts.funcs)), #set.picked) do
         end
       end
       input(with_pairs and pair_key(truth, pos, quoted) or key_for(c))
-      pos = pos + 1
-      stats.typed = stats.typed + 1
+      pos = pos + #c
+      stats.typed = stats.typed + #c
       local gap = key_gap()
       if c == "\n" then
         gap = gap + 250

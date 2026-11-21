@@ -1,6 +1,6 @@
 ---@class tsugi.Model
 ---@field id string model name sent to llama-server (router mode picks by it)
----@field fim? "mellum"|"qwen"|"seed" prompt format for inline completion
+---@field fim? "mellum"|"qwen"|"seed"|"quark" prompt format for inline completion
 
 ---@class tsugi.Config
 local defaults = {
@@ -10,6 +10,7 @@ local defaults = {
   models = {
     mellum = { id = "mellum-4b-dpo-all.Q8_0", fim = "mellum" },
     mellum2 = { id = "Mellum2-12B-A2.5B-Base.Q4_K_M", fim = "mellum" },
+    quark = { id = "Quark-12B-A2.5B-v0.7-Q4_K_M", fim = "quark" },
     seed = { id = "Seed-Coder-8B-Base.Q8_0", fim = "seed" },
     sweep = { id = "sweep-next-edit-v2-7B-Q5_K_M", fim = "qwen" },
   },

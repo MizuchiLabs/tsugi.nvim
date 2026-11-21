@@ -57,6 +57,7 @@ require("tsugi").setup {
     sweep = { id = "sweep-next-edit-v2-7B-Q5_K_M", fim = "qwen" },
     mellum = { id = "mellum-4b-dpo-all.Q8_0", fim = "mellum" },
     mellum2 = { id = "Mellum2-12B-A2.5B-Base.Q4_K_M", fim = "mellum" },
+    quark = { id = "Quark-12B-A2.5B-v0.7-Q4_K_M", fim = "quark" },
     seed = { id = "Seed-Coder-8B-Base.Q8_0", fim = "seed" },
   },
 
@@ -207,6 +208,7 @@ tsugi uses one model at a time. Switch with `:Tsugi model`.
 | key       | model                         | notes                                                                   |
 | --------- | ----------------------------- | ----------------------------------------------------------------------- |
 | `mellum2` | Mellum2-12B-A2.5B-Base Q4_K_M | the default. MoE, fastest to the first token while you type             |
+| `quark`   | Quark-12B-A2.5B v0.7 Q4_K_M   | a tune of Mellum2, same speed. Level on Go, ahead on Svelte and Astro   |
 | `seed`    | Seed-Coder-8B-Base Q8_0       | as precise as mellum2, slower decode (~80 tok/s) that you rarely notice |
 | `sweep`   | sweep-next-edit-v2-7B Q5_K_M  | quick after a cursor jump, least precise of the three                   |
 | `mellum`  | mellum-4b-dpo Q8_0            | the small one. About as precise as sweep, behind mellum2 and seed       |

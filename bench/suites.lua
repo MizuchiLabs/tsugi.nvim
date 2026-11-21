@@ -16,7 +16,7 @@ return {
   },
   {
     name = "svelte",
-    repo = "~/Projects/mizuchilabs/suimon",
+    repo = "~/Projects/mizuchilabs/tonya",
     glob = { "*.svelte", "*.ts" },
     exclude = { "generated", "components/ui/" },
     funcs = 10,
