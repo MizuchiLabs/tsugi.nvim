@@ -286,6 +286,9 @@ sweep:
 | go     | 60     | 20%          | 91%         |
 | svelte | 45     | 41%          | 68%         |
 
+These two rows used the text up to the closer as the truth. The replay now
+takes the rest of the line, see below.
+
 A ghost that was on screen before the pair appeared also survives now. It used
 to be dropped the moment the text after the cursor changed.
 
@@ -311,6 +314,94 @@ or `rb'` for an apostrophe, so `f'a)b')` stopped at the `)` inside the string.
 A quote after a Python prefix opens a string again, t-strings included. No
 ghost changed at the 1272 points. The typing sim had no mismatches on go and
 x-python, but the server slowed down midway, so its numbers are left out.
+
+### The ghost runs past the closer
+
+Stopping at the closer left a hole. After accepting `r, &in` in
+`readJSON(r, &in|)` nothing came until the `)` was typed. Mellum2 on 50 lines
+of go, x-go and x-ts that go on after the closer: with the cursor before the
+closer a ghost at 0 of 50, with the cursor after it a ghost at 44, right at 42.
+
+The model writes the whole line anyway. So when only closers follow the
+cursor, the text is no longer cut at the first one. `trim.across` lays it over
+them: in `readJSON(|)` the ghost shows `r, &in` before the `)` and
+`; err != nil {` after it. One accept gives the whole line, a word accept or
+typing steps over the closer. The gate is unchanged, so the tail only shows
+while the model is sure of it.
+
+The truth of `replay.lua --pairs true` is now the rest of the real line, closer
+included. A ghost cut at the closer scores as before. Mellum2 (ghost shown at /
+fully right / first line whole / chars saved per point):
+
+| suite    | points | cut at the closer      | runs past it            |
+| -------- | ------ | ---------------------- | ----------------------- |
+| go       | 60     | 90% / 94% / 0% / 14.2  | 90% / 94% / 69% / 17.5  |
+| astro    | 51     | 53% / 93% / 0% / 6.5   | 53% / 93% / 37% / 9.2   |
+| lua      | 23     | 57% / 85% / 0% / 4.7   | 57% / 85% / 31% / 5.5   |
+| x-go     | 66     | 88% / 91% / 0% / 13.0  | 88% / 91% / 50% / 16.8  |
+| x-ts     | 25     | 72% / 89% / 0% / 7.6   | 72% / 78% / 22% / 8.2   |
+| x-svelte | 80     | 89% / 89% / 0% / 12.8  | 90% / 85% / 47% / 14.4  |
+| x-lua    | 97     | 75% / 90% / 0% / 7.3   | 75% / 89% / 44% / 9.3   |
+| x-python | 45     | 69% / 94% / 0% / 9.7   | 69% / 94% / 42% / 10.7  |
+| x-rust   | 76     | 67% / 86% / 0% / 8.3   | 68% / 83% / 35% / 9.4   |
+
+Of the 523 points 290 gave the same ghost, 212 a longer one that is still
+right, and 6 went from right to wrong. All 6 have the old part right and miss
+in the new tail, like `find) == "function" then` for `find) == "table" then`.
+
+Messages (`--strings true`, ghost shown at / exactly the real text / chars
+saved per point). The `call` rows did not move:
+
+| suite    | lines | open                                 | mid                                 |
+| -------- | ----- | ------------------------------------ | ----------------------------------- |
+| go       | 37    | 95% / 49% / 9.7 to 95% / 46% / 11.6  | 95% / 60% / 7.2 to 95% / 57% / 9.7  |
+| x-go     | 61    | 98% / 40% / 13.1 to 98% / 37% / 14.6 | 97% / 51% / 10.3 to 97% / 44% / 14.0 |
+| x-python | 48    | 92% / 34% / 11.3 to 92% / 34% / 11.8 | 98% / 30% / 7.9 to 98% / 26% / 9.0  |
+
+`typing.lua --pairs true` gives the sim a small autopairs, so the byte check
+now covers accepts and typing over closers. Mellum2, 4 functions:
+
+| suite    | ghost             | keystrokes saved | time to ghost p50 / p90 |
+| -------- | ----------------- | ---------------- | ----------------------- |
+| go       | cut at the closer | 73%              | 31 / 69ms               |
+| go       | runs past it      | 75%              | 31 / 50ms               |
+| x-go     | cut at the closer | 74%              | 30 / 53ms               |
+| x-go     | runs past it      | 76%              | 31 / 39ms               |
+| astro    | runs past it      | 59%              | 36 / 49ms               |
+| x-ts     | runs past it      | 59%              | 32 / 44ms               |
+| x-python | runs past it      | 38%              | 32 / 39ms               |
+
+No mismatches and no flickers. Without pairs: go 74% at 32 / 36ms, x-go 75% at
+29 / 36ms, as before.
+
+## Asking again
+
+Two ways the engine went quiet until the next key, both found by hand and then
+counted with `typing.lua --rhythm bursty --pauses 0.25`:
+
+- A key landed while a request was in flight and the answer did not fit it.
+  The answer was dropped and nothing was asked for the new spot.
+- The answer was typed to its end while it streamed. The prefetch for the next
+  spot then ran, but nothing showed its result.
+
+The engine now asks again by itself in both cases. At a pause the sim checks
+for a ghost. With none there it asks by hand, and a ghost that only shows then
+counts as missed. Mellum2, 150 wpm, 4 functions:
+
+| suite | engine | pauses | ghost there | missed |
+| ----- | ------ | ------ | ----------- | ------ |
+| go    | before | 119    | 79          | 6      |
+| go    | after  | 125    | 93          | 0      |
+| x-go  | before | 79     | 62          | 3      |
+| x-go  | after  | 79     | 59          | 0      |
+
+Keystrokes saved and time to ghost did not move. It costs under one more
+request per 100 chars. At an even 100 wpm it never showed, since keys are then
+~120ms apart and a request takes ~50ms. Real typing has pairs of keys 30ms apart.
+
+Entering insert mode with `i` asked nothing either, since it moves no cursor
+and changes no text. `o`, `O`, `A`, `a`, `cc`, `S` and `C` did ask. InsertEnter
+asks now.
 
 ## Suffix follows the cursor
 
@@ -434,6 +525,26 @@ instruction prompt with a cursor marker ignored the marker in 5 of 5 tries.
 - **Line-prefix gate.** Keep the longest run of whole lines whose mean passes.
   198 ghosts at 73% right on Go, against 203 at 70% for the plain mean.
 
+- **Snap a cut ghost back to a word.** Of 390 ghosts the gate cut on 1109
+  points, 12 end inside a word, and 9 of those are right so far. Dropping the
+  half word moves chars saved from 10.81 to 10.76 on the held-out repos.
+- **Let sure tokens through after the floor.** Where the gate cuts, the next
+  token is almost always the unsure one itself, not a sure one that earlier
+  doubt used up. Keeping tokens of 0.95 and up past the 0.7 floor moves chars
+  saved from 10.81 to 11.16 and ghosts that end with their line from 50% to
+  52% (held-out, 818 points). A plain floor of 0.6 gives 12.50 at 85% right
+  instead of 89%.
+
+Checked, not a problem:
+
+- The token limit. 4 of 1109 uncut texts reach `n_predict` 128, and none of
+  them passes the gate.
+- Probabilities on non-ASCII text. Umlauts, arrows, emoji and CJK come with one
+  probability entry per token and matching byte counts on b11382.
+- Prompt size. The server answers a prompt over its context (8192 tokens for
+  Mellum2, ~26k chars) with a 400, and tsugi then shows nothing and says
+  nothing. The largest prompt on the maintainer's repos is ~16k chars.
+
 ## Open problems and next steps
 
 - The first ghost after a cursor jump takes ~350ms with the default model, see
@@ -442,9 +553,9 @@ instruction prompt with a cursor marker ignored the marker in 5 of 5 tries.
   hand (304ms to 97ms for the first keystroke). Not built or benched yet.
 - mellum2 is the default since it is as precise as seed and a little quicker.
   A model per filetype is still open.
-- Carry the ghost across the closer. Inside `foo(|)` the model's text after
-  the `)` matched the real line in 27 of 30 cases on Go and 19 of 23 on Svelte.
-  Showing that part after the closer would save a second round.
+- The ghost runs past closers only when nothing else follows them. In
+  `if foo(|) {` it still stops at the `)`. A block ghost also does not start
+  after a closer, the line comes first and the block with the next request.
 - A block rule by indentation, so Lua, Python and YAML get block ghosts too.
 - Messages: the call is only seen when it starts on the cursor line, and a
   message after another string keeps the strict floor. Code inside a message
@@ -462,6 +573,14 @@ instruction prompt with a cursor marker ignored the marker in 5 of 5 tries.
   lossless for single edits and cut latency to ~250 to 800ms.
 - More FIM models to try: Qwen2.5-Coder-7B base, Qwen3-Coder-30B-A3B. Each
   needs a `config.models` entry and a bench run on both groups of suites.
+  From a web search in November 2026, none of it checked here: Quark-12B-A2.5B
+  v0.7 is a FIM fine-tune of Mellum2 Base with the same prompt format, trained
+  on Python, TS, JS and C++ only. Ki-Complete-7B is a Qwen2.5-Coder tune that
+  was trained to answer nothing when nothing is missing. A quant study puts
+  Mellum2 Q4 at 6 to 7 times the KL divergence of Q6_K.
+- llama.cpp, also from that search and not checked here: the slow MoE builds
+  are said to start at PR 30584 and end with PR 30861, which would explain
+  b11706. Builds after it also have a faster greedy path (PR 29797).
 
 ## History
 

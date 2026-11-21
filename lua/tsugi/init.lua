@@ -62,6 +62,11 @@ function M.setup(opts)
     group = group,
     callback = engine.on_change,
   })
+  -- `i` moves no cursor and changes no text. The mode is still normal while InsertEnter runs.
+  vim.api.nvim_create_autocmd("InsertEnter", {
+    group = group,
+    callback = vim.schedule_wrap(engine.on_change),
+  })
   vim.api.nvim_create_autocmd({ "InsertLeave", "BufLeave" }, {
     group = group,
     callback = engine.dismiss,

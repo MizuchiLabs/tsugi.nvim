@@ -102,37 +102,52 @@ local function kill(s)
   end
 end
 
----Text still to be shown, given what was typed since the suggestion started.
----Returns nil when the buffer no longer agrees with the suggestion.
+local only_closers = "^[%)%]}\"'`]*$"
+
+---Text still to come, given what was typed since the suggestion started.
 ---@param s tsugi.Suggestion
----@return string?
+---@return string? rest nil when the buffer no longer agrees with the suggestion
+---@return string[] pieces rest without the closers that already follow the cursor, see tsugi.trim.across
 local function remaining(s)
   if vim.api.nvim_get_current_buf() ~= s.buf then
-    return nil
+    return nil, {}
   end
   local cur = vim.api.nvim_win_get_cursor(0)
   local row, col = cur[1], cur[2]
   if row < s.row or (row == s.row and col < s.col) then
-    return nil
+    return nil, {}
   end
   local line = vim.api.nvim_buf_get_lines(s.buf, row - 1, row, false)[1] or ""
   local after = line:sub(col + 1)
   -- An autopairs plugin may have put closers right after the cursor since.
   local closers = after:sub(1, #after - #s.after)
-  if not vim.endswith(after, s.after) or closers:match "[^%)%]}\"'`]" then
-    return nil
+  local carry = s.after:match(only_closers) ~= nil
+  if carry then
+    -- The cursor may also have stepped over closers that were there from the start.
+    closers = after
+  elseif not vim.endswith(after, s.after) then
+    return nil, {}
+  end
+  if not closers:match(only_closers) then
+    return nil, {}
   end
   local typed = table.concat(vim.api.nvim_buf_get_text(s.buf, s.row - 1, s.col, row - 1, col, {}), "\n")
   if #typed > #s.text then
     if not s.done and vim.startswith(typed, s.text) then
-      return ""
+      return "", {}
     end
-    return nil
+    return nil, {}
   end
   if s.text:sub(1, #typed) ~= typed then
-    return nil
+    return nil, {}
   end
-  return (trim.until_closer(s.text:sub(#typed + 1), closers))
+  local rest = s.text:sub(#typed + 1)
+  local pieces = carry and trim.across(rest, closers)
+  if not pieces then
+    rest = trim.until_closer(rest, closers)
+    pieces = { rest }
+  end
+  return rest, pieces
 end
 
 local function discard()
@@ -147,26 +162,31 @@ local function discard()
   active = nil
 end
 
+---@return string? left what the suggestion would still insert, nil when it was dropped
 local function render()
   if not active then
-    return
+    return nil
   end
-  local rest = remaining(active)
+  local rest, pieces = remaining(active)
   if not rest then
-    return discard()
+    discard()
+    return nil
   end
-  if hidden or not rest:match "%S" then
-    return ui.clear(active.buf)
+  local left = table.concat(pieces)
+  if hidden or not left:match "%S" then
+    ui.clear(active.buf)
+    return left
   end
   local cur = vim.api.nvim_win_get_cursor(0)
-  ui.show(active.buf, cur[1], cur[2], rest)
+  ui.show(active.buf, cur[1], cur[2], pieces)
   if not active.shown then
     active.shown = true
     emit("show", { purpose = active.purpose, ms = now() - active.t0, text = rest })
   end
+  return left
 end
 
-local start
+local start, ask
 
 local function maybe_prefetch()
   local s = active
@@ -178,11 +198,13 @@ local function maybe_prefetch()
   end
   local ctx = s.ctx
   local line = ctx.lines[ctx.row]
+  local after = line:sub(ctx.col + 1)
+  local pieces = trim.across(s.text, after)
   local ins = vim.split(s.text, "\n", { plain = true })
   ins[1] = line:sub(1, ctx.col) .. ins[1]
   local row = ctx.row + #ins - 1
   local col = #ins[#ins]
-  ins[#ins] = ins[#ins] .. line:sub(ctx.col + 1)
+  ins[#ins] = ins[#ins] .. after:sub(pieces and #pieces or 1)
   local lines = vim.list_slice(ctx.lines, 1, ctx.row - 1)
   vim.list_extend(lines, ins)
   vim.list_extend(lines, ctx.lines, ctx.row + 1)
@@ -225,11 +247,19 @@ local function on_update(s, text, done, info)
       })
     end
   end
-  if s == active then
-    render()
-    if s.done then
-      maybe_prefetch()
-    end
+  if s ~= active then
+    return
+  end
+  local left = render()
+  if left == "" and s.done and s.text ~= "" then
+    discard()
+    left = nil
+  end
+  if not left then
+    -- Typed past it or away from it while it streamed, and no key may follow to ask again.
+    ask(0)
+  elseif s.done then
+    maybe_prefetch()
   end
 end
 
@@ -262,18 +292,12 @@ local function inserting()
   return vim.api.nvim_get_mode().mode:sub(1, 1) == "i"
 end
 
-function M.on_change()
+---Shows what is known for the cursor position, or requests it after `delay` ms.
+---@param delay integer
+function ask(delay)
   if not inserting() or vim.bo.buftype ~= "" then
     return
   end
-  if active then
-    local rest = remaining(active)
-    if rest and (rest ~= "" or not active.done) then
-      return render()
-    end
-    discard()
-  end
-
   local ctx = snapshot()
   local key = key_of(ctx.lines, ctx.row, ctx.col)
   local hit = cache[key]
@@ -301,7 +325,8 @@ function M.on_change()
     if prefetch.key == key and not prefetch.done then
       active, prefetch = prefetch, nil
       emit "adopt"
-      return render()
+      render()
+      return
     end
     if not prefetch.done then
       kill(prefetch)
@@ -311,7 +336,7 @@ function M.on_change()
 
   timer:stop()
   timer:start(
-    config.debounce,
+    delay,
     0,
     vim.schedule_wrap(function()
       if not inserting() or active then
@@ -323,6 +348,21 @@ function M.on_change()
       end
     end)
   )
+end
+
+function M.on_change()
+  if not inserting() or vim.bo.buftype ~= "" then
+    return
+  end
+  if active then
+    local rest, pieces = remaining(active)
+    if rest and (table.concat(pieces) ~= "" or not active.done) then
+      render()
+      return
+    end
+    discard()
+  end
+  ask(config.debounce)
 end
 
 ---@param kind "all"|"word"|"line"
@@ -338,11 +378,20 @@ function M.accept(kind)
   elseif kind == "line" then
     take = rest:match "^\n?[^\n]*"
   end
+  -- Closers the taken text runs past are in the buffer already.
+  local over, at = 0, 0
+  local _, pieces = remaining(active)
+  for i = 1, #pieces - 1 do
+    at = at + #pieces[i] + 1
+    if at <= #take then
+      over = i
+    end
+  end
   local buf = active.buf
   local row, col = unpack(vim.api.nvim_win_get_cursor(0))
   local lines = vim.split(take, "\n", { plain = true })
   local function insert()
-    vim.api.nvim_buf_set_text(buf, row - 1, col, row - 1, col, lines)
+    vim.api.nvim_buf_set_text(buf, row - 1, col, row - 1, col + over, lines)
     vim.api.nvim_win_set_cursor(0, { row + #lines - 1, (#lines == 1 and col or 0) + #lines[#lines] })
     emit("accept", { kind = kind, chars = #take })
     render()
@@ -370,14 +419,15 @@ function M.dismiss()
   prefetch = nil
 end
 
----The ghost on screen, if any.
+---The ghost on screen, if any. Closers it runs past are part of the text,
+---though they are in the buffer already.
 ---@return string?
 function M.visible()
   if not active or hidden then
     return nil
   end
-  local rest = remaining(active)
-  return rest and rest:match "%S" and rest or nil
+  local rest, pieces = remaining(active)
+  return rest and table.concat(pieces):match "%S" and rest or nil
 end
 
 function M.reset()

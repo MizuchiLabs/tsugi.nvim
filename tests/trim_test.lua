@@ -1,7 +1,7 @@
 local trim = require "tsugi.trim"
 
 local function eq(want, got)
-  if want ~= got then
+  if not vim.deep_equal(want, got) then
     error(("want %s, got %s"):format(vim.inspect(want), vim.inspect(got)), 2)
   end
 end
@@ -30,37 +30,61 @@ T["midline keeps short closing paren the model wrote itself"] = function()
   eq("foo(bar)", text)
 end
 
-T["midline stops at the closing paren that is already there"] = function()
-  local text, done = trim.fim("r, &in); err != nil {", { "if err := readJSON()" }, 1, 19, false, "block")
+T["midline stops at a closer when more than closers follow"] = function()
+  local text, done = trim.fim("r, &in); err != nil {", { "if err := readJSON() {" }, 1, 19, false, "block")
   eq("r, &in", text)
   eq(true, done)
 end
 
-T["midline stops at the quote that ends the string"] = function()
-  local text = trim.fim("hello %s\", name)", { "fmt.Println(\"\")" }, 1, 13, false, "block")
-  eq("hello %s", text)
-end
-
-T["midline keeps an escaped quote"] = function()
-  local text = trim.fim([[say \"hi\" now", x)]], { "fmt.Println(\"\")" }, 1, 13, false, "block")
-  eq([[say \"hi\" now]], text)
-end
-
-T["closer inside a string literal does not end the call"] = function()
-  local text = trim.fim("\")\")\n", { "fmt.Println()" }, 1, 12, false, 8)
-  eq("\")\"", text)
-end
-
-T["midline stops at the closer when the cursor is in a string"] = function()
-  local text, done = trim.fim("lo\")\n", { "fmt.Println(\"hel)" }, 1, 16, false, 8)
-  eq("lo\"", text)
+T["midline runs past closers that end the line"] = function()
+  local text, done = trim.fim("r, &in); err != nil {\n\treturn", { "if err := readJSON()" }, 1, 19, false, "block")
+  eq("r, &in); err != nil {", text)
   eq(true, done)
 end
 
-T["midline keeps going while a closer may sit in a string"] = function()
-  local text, done = trim.fim("\")", { "fmt.Println()" }, 1, 12, false, 8)
-  eq("\"", text)
-  eq(false, done)
+---The pieces of a ghost for `line` with the cursor at byte `col`.
+local function across(raw, line, col)
+  return trim.across((trim.fim(raw, { line }, 1, col, true, "block")), line:sub(col + 1))
+end
+
+T["across puts the text around the closer that is already there"] = function()
+  eq({ "r, &in", "; err != nil {" }, across("r, &in); err != nil {", "if err := readJSON()", 19))
+end
+
+T["across handles a quote and a bracket in a row"] = function()
+  eq({ "hello %s", ", name", "" }, across("hello %s\", name)", "fmt.Println(\"\")", 13))
+end
+
+T["across leaves later closers alone when the text ends early"] = function()
+  eq({ "hello", "" }, across("hello\"", "fmt.Println(\"\")", 13))
+end
+
+T["across keeps an escaped quote"] = function()
+  eq({ [[say \"hi\" now]], ", x", "" }, across([[say \"hi\" now", x)]], "fmt.Println(\"\")", 13))
+end
+
+T["across skips a closer inside a string literal"] = function()
+  eq({ "\")\"", "" }, across("\")\")\n", "fmt.Println()", 12))
+end
+
+T["across stops at the closer when the cursor is in a string"] = function()
+  eq({ "lo\"", "" }, across("lo\")\n", "fmt.Println(\"hel)", 16))
+end
+
+T["across skips the closer between two lifetimes"] = function()
+  eq({ "x: &'a str", " -> &'a str {" }, across("x: &'a str) -> &'a str {\n", "fn f<'a>()", 9))
+end
+
+T["across has nothing to do when the text ends before the closer"] = function()
+  eq(nil, across("r, &in", "if err := readJSON()", 19))
+end
+
+T["across has nothing to do when more than closers follow"] = function()
+  eq(nil, trim.across("a) + b", ") + c"))
+end
+
+T["across keeps later lines in the last piece"] = function()
+  eq({ "a", " {\n\tb\n}" }, trim.across("a) {\n\tb\n}", ")"))
 end
 
 T["until_closer cuts at a closer after an apostrophe in a comment"] = function()
@@ -73,11 +97,6 @@ T["until_closer keeps a prefixed string whole past a closer inside it"] = functi
   local text, cut = trim.until_closer("f'a)b' + Rb'c)') + it's", ")")
   eq("f'a)b' + Rb'c)'", text)
   eq(true, cut)
-end
-
-T["midline stops at the closer between two lifetimes"] = function()
-  local text = trim.fim("x: &'a str) -> &'a str {\n", { "fn f<'a>()" }, 1, 9, false, 8)
-  eq("x: &'a str", text)
 end
 
 T["until_closer leaves text alone when no closer follows the cursor"] = function()

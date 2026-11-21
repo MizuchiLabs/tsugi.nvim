@@ -79,6 +79,33 @@ function M.until_closer(text, tail)
   return text, false
 end
 
+---Lays text over the closers that end the line after the cursor, the ones an
+---autopairs plugin leaves. The text may run past them: in `run(|)` the text
+---`ctx); err != nil {` puts `ctx` before the `)` and the rest after it.
+---@param text string
+---@param tail string text after the cursor
+---@return string[]? pieces piece i goes before closer i of the tail, the last one after the closers the text ran past. nil when the tail holds more than closers, or the first line of the text runs past none
+function M.across(text, tail)
+  if not tail:match "^[%)%]}\"'`]+$" then
+    return nil
+  end
+  local line = text:match "^[^\n]*"
+  local pieces, from = {}, 1
+  for i = 1, #tail do
+    local piece = M.until_closer(line:sub(from), tail:sub(i))
+    if from + #piece > #line then
+      break
+    end
+    pieces[#pieces + 1] = piece
+    from = from + #piece + 1
+  end
+  if #pieces == 0 then
+    return nil
+  end
+  pieces[#pieces + 1] = text:sub(from)
+  return pieces
+end
+
 local reporting = {
   "log",
   "error",
@@ -197,7 +224,12 @@ function M.fim(raw, lines, row, col, final, limit)
 
   if not blank(rest) then
     local nl = raw:find("\n", 1, true)
-    local text, closed = M.until_closer(nl and raw:sub(1, nl - 1) or raw, rest)
+    local first = nl and raw:sub(1, nl - 1) or raw
+    -- Only closers follow, so the text may run past them. M.across lays it out.
+    if rest:match "^[%)%]}\"'`]+$" then
+      return first, nl ~= nil
+    end
+    local text, closed = M.until_closer(first, rest)
     if closed then
       return text, true
     end

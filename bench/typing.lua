@@ -5,7 +5,16 @@
 --
 -- nvim -l bench/typing.lua [--suite go] [--funcs 3] [--model sweep]
 --   [--context defs] [--wpm 100] [--reaction 250] [--seed 1] [--debounce 20] [--lines block|N] [--confidence 0.7|off]
---   [--message 0.15|off]
+--   [--message 0.15|off] [--rhythm even|bursty] [--pauses 0.1] [--pairs true]
+--
+-- --pairs true gives the editor a small autopairs: an opener brings its closer
+-- when the real line has one, and typing a closer that is already there steps
+-- over it.
+--
+-- --rhythm bursty draws key gaps from a lognormal with the same mean, so some
+-- keys land 30ms apart and others 300ms, like real typing. --pauses is the share
+-- of keys after which the user stops and looks. With no ghost there, the sim
+-- asks again by hand. A ghost that only shows then was missed by the engine.
 local lib = dofile(vim.fs.dirname(vim.fs.abspath(arg[0])) .. "/lib.lua")
 
 local opts = lib.args {
@@ -21,6 +30,9 @@ local opts = lib.args {
   lines = "block",
   confidence = "0.7",
   message = "0.15",
+  rhythm = "even",
+  pauses = "0",
+  pairs = "false",
   verbose = "false",
 }
 
@@ -56,11 +68,21 @@ require("tsugi.engine").on_event = function(ev, data)
     gen_ms = tm.predicted_ms,
   })
 end
+for open, close in pairs({ ["("] = ")", ["["] = "]", ["{"] = "}", ['"'] = '"', ["`"] = "`" }) do
+  local function step_over()
+    local col = vim.api.nvim_win_get_cursor(0)[2]
+    return vim.api.nvim_get_current_line():sub(col + 1, col + 1) == close
+  end
+  vim.keymap.set("i", "<Plug>(pair)" .. open, open .. close .. "<Left>")
+  vim.keymap.set("i", "<Plug>(close)" .. close, function()
+    return step_over() and "<Right>" or close
+  end, { expr = true })
+end
 local ui = require("tsugi.ui")
 local show, clear = ui.show, ui.clear
-ui.show = function(buf, row, col, text)
-  table.insert(_G.log, { t = now(), ev = "ui", text = text })
-  return show(buf, row, col, text)
+ui.show = function(buf, row, col, pieces)
+  table.insert(_G.log, { t = now(), ev = "ui", text = table.concat(pieces) })
+  return show(buf, row, col, pieces)
 end
 ui.clear = function(buf)
   table.insert(_G.log, { t = now(), ev = "ui", text = "" })
@@ -114,6 +136,22 @@ lua(
 
 local cps = tonumber(opts.wpm) * 5 / 60
 local reaction = tonumber(opts.reaction)
+local pauses = assert(tonumber(opts.pauses), "--pauses needs a number")
+
+local function key_gap()
+  local mean = 1000 / cps
+  if opts.rhythm ~= "bursty" then
+    return mean * (0.7 + math.random() * 0.6)
+  end
+  local z = math.sqrt(-2 * math.log(1 - math.random())) * math.cos(2 * math.pi * math.random())
+  return math.max(15, mean * math.exp(0.6 * z - 0.18))
+end
+
+---@return string?
+local function visible()
+  local vis = lua "return require('tsugi.engine').visible()"
+  return vis ~= vim.NIL and vis or nil
+end
 local total = {
   chars = 0,
   typed = 0,
@@ -137,9 +175,50 @@ local total = {
   show_ms = {},
   next_ms = {},
   next_missed = 0,
+  pauses = 0,
+  pause_ghost = 0,
+  pause_missed = 0,
   done = {},
   secs = 0,
 }
+
+local with_pairs = opts.pairs == "true"
+local closer_of = { ["("] = ")", ["["] = "]", ["{"] = "}", ["\""] = "\"", ["`"] = "`" }
+local is_closer = { [")"] = true, ["]"] = true, ["}"] = true }
+
+---Whether the opener at pos closes on its own line, so an autopairs plugin's closer is the real one.
+local function closes(truth, pos)
+  local open = truth:sub(pos, pos)
+  local close = closer_of[open]
+  local depth = 0
+  for i = pos + 1, #truth do
+    local c = truth:sub(i, i)
+    if c == "\n" then
+      return false
+    elseif c == close and depth == 0 then
+      return truth:sub(i - 1, i - 1) ~= "\\"
+    elseif c == close then
+      depth = depth - 1
+    elseif c == open then
+      depth = depth + 1
+    end
+  end
+  return false
+end
+
+---The keys for the char at pos. `quoted` is true inside a string on this line.
+local function pair_key(truth, pos, quoted)
+  local c = truth:sub(pos, pos)
+  if truth:sub(pos - 1, pos - 1) == "\\" then
+    return nil
+  end
+  if is_closer[c] or (quoted and c == quoted) then
+    return "<Plug>(close)" .. c
+  end
+  if closer_of[c] and not quoted and closes(truth, pos) then
+    return "<Plug>(pair)" .. c
+  end
+end
 
 local function key_for(c)
   if c == "\n" then
@@ -181,10 +260,7 @@ for i = 1, math.min(assert(tonumber(opts.funcs)), #set.picked) do
   local stats = { typed = 0, accepted = 0, accepts = 0 }
 
   while pos <= #truth do
-    local vis = lua "return require('tsugi.engine').visible()"
-    if vis == vim.NIL then
-      vis = nil
-    end
+    local vis = visible()
     local rest = truth:sub(pos)
     local good = vis and vim.startswith(rest, vis)
     local first = vis and vis:match "^[^\n]+"
@@ -232,14 +308,38 @@ for i = 1, math.min(assert(tonumber(opts.funcs)), #set.picked) do
     else
       chained = false
       local c = truth:sub(pos, pos)
-      input(key_for(c))
+      local quoted
+      if with_pairs then
+        local line = truth:sub(1, pos - 1):match "[^\n]*$"
+        for q in line:gsub("\\.", ""):gmatch "[\"`]" do
+          quoted = quoted == nil and q or (quoted ~= q and quoted or nil)
+        end
+      end
+      input(with_pairs and pair_key(truth, pos, quoted) or key_for(c))
       pos = pos + 1
       stats.typed = stats.typed + 1
-      local gap = 1000 / cps * (0.7 + math.random() * 0.6)
+      local gap = key_gap()
       if c == "\n" then
         gap = gap + 250
       end
-      vim.wait(gap)
+      if pauses > 0 and math.random() < pauses then
+        vim.wait(600)
+        total.pauses = total.pauses + 1
+        if visible() then
+          total.pause_ghost = total.pause_ghost + 1
+        else
+          lua "local e = require('tsugi.engine') e.dismiss() e.on_change()"
+          vim.wait(400)
+          if visible() then
+            total.pause_missed = total.pause_missed + 1
+            if opts.verbose == "true" then
+              io.write(("  missed at %q\n"):format(truth:sub(math.max(1, pos - 20), pos - 1)))
+            end
+          end
+        end
+      else
+        vim.wait(gap)
+      end
     end
   end
   vim.wait(50)
@@ -334,7 +434,7 @@ local per100 = function(x)
   return 100 * x / math.max(1, total.chars)
 end
 io.write(
-  ("\n%s model=%s context=%s lines=%s confidence=%s message=%s wpm=%s reaction=%sms\n"):format(
+  ("\n%s model=%s context=%s lines=%s confidence=%s message=%s wpm=%s rhythm=%s pairs=%s reaction=%sms\n"):format(
     opts.suite,
     opts.model,
     opts.context,
@@ -342,6 +442,8 @@ io.write(
     opts.confidence,
     opts.message,
     opts.wpm,
+    opts.rhythm,
+    opts.pairs,
     opts.reaction
   )
 )
@@ -380,6 +482,16 @@ io.write(
     total.next_missed + #total.next_ms
   )
 )
+
+if total.pauses > 0 then
+  io.write(
+    ("at a pause: ghost there in %d of %d, missed (only there after asking again) in %d\n"):format(
+      total.pause_ghost,
+      total.pauses,
+      total.pause_missed
+    )
+  )
+end
 
 local function col(key)
   local xs = {}

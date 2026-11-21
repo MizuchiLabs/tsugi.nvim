@@ -8,7 +8,8 @@
 --
 -- With --pairs true the cursor sits right after an opening bracket or quote and
 -- the closer is already in the buffer, the state an autopairs plugin leaves.
--- The truth is then the text up to that closer.
+-- The truth is the rest of the real line, closer included, since a ghost may
+-- run past the closer.
 --
 -- With --strings true the points are message strings in calls that log or
 -- report an error, each at three spots: "call" before the opening quote, "open"
@@ -114,7 +115,7 @@ local function pair_points_of(lines, fn, max)
     for s = 1, #l do
       local e = closers[l:sub(s, s)] and closer_of(l, s)
       if e and e - s > 2 then
-        all[#all + 1] = { row = r, col = s, close = l:sub(e, e), inside = l:sub(s + 1, e - 1) }
+        all[#all + 1] = { row = r, col = s, close = l:sub(e, e) }
         break
       end
     end
@@ -149,12 +150,11 @@ local function string_points_of(lines, fn, max)
     local s, e = message_of(l)
     local paren = l:sub(s - 1, s - 1) == "(" and closer_of(l, s - 1)
     local close = l:sub(s, s) .. (paren and ")" or "")
-    all[#all + 1] =
-      { row = r, col = s - 1, tag = "call", close = paren and ")", inside = paren and l:sub(s, paren - 1) }
-    all[#all + 1] = { row = r, col = s, tag = "open", close = close, inside = l:sub(s + 1, e - 1) }
+    all[#all + 1] = { row = r, col = s - 1, tag = "call", close = paren and ")" }
+    all[#all + 1] = { row = r, col = s, tag = "open", close = close }
     local mid = l:find(" ", s + math.floor((e - s) / 3), true)
     if mid and mid < e - 2 then
-      all[#all + 1] = { row = r, col = mid, tag = "mid", close = close, inside = l:sub(mid + 1, e - 1) }
+      all[#all + 1] = { row = r, col = mid, tag = "mid", close = close }
     end
   end
   return all
@@ -274,8 +274,8 @@ for _, suite in ipairs(lib.suites(lib.list(opts.suite))) do
           vim.list_extend(virtual, lines, fn.last)
           vim.api.nvim_buf_set_lines(buf, 0, -1, false, virtual)
 
-          local truth = pt.inside or lines[pt.row]:sub(pt.col + 1)
-          if not pt.inside and fn.last - 1 > pt.row then
+          local truth = lines[pt.row]:sub(pt.col + 1)
+          if not pt.close and fn.last - 1 > pt.row then
             truth = truth .. "\n" .. table.concat(lines, "\n", pt.row + 1, fn.last - 1)
           end
 

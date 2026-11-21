@@ -179,8 +179,10 @@ keymap = {
 ### With an autopairs plugin
 
 When a plugin like blink.pairs has already put the closing bracket or quote
-after the cursor, the ghost stops before it instead of writing it again. A
-ghost that was on screen before the pair appeared stays up.
+after the cursor, the ghost does not write it again. It goes around it: in
+`readJSON(|)` the ghost shows `r, &in` before the `)` and `; err != nil {`
+after it, and one accept gives the whole line. A ghost that was on screen
+before the pair appeared stays up.
 
 ## How it works
 
@@ -277,6 +279,8 @@ nvim -l bench/replay.lua --suite go --pairs true    # same, cursor inside bracke
 nvim -l bench/replay.lua --suite go --strings true  # same, cursor in log and error messages
 nvim -l bench/gate.lua --logs 'bench/out/go-*'      # other floors on logged text, no server needed
 nvim -l bench/typing.lua --suite go --funcs 3       # real-time typing sim against the plugin
+nvim -l bench/typing.lua --suite go --pairs true    # same, with an autopairs in the editor
+nvim -l bench/typing.lua --rhythm bursty --pauses 0.25  # uneven key gaps, counts ghosts missing at a pause
 ```
 
 Benches talk to `TSUGI_URL` (default `http://127.0.0.1:8080`). Suites live in

@@ -11,23 +11,24 @@ end
 ---@param buf integer
 ---@param row integer 1-based
 ---@param col integer 0-based
----@param text string
-function M.show(buf, row, col, text)
+---@param pieces string[] piece i is drawn i - 1 bytes after col, so each later one sits behind one more closer
+function M.show(buf, row, col, pieces)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-  if text == "" then
-    return
+  for i, piece in ipairs(pieces) do
+    if piece ~= "" then
+      local lines = vim.split(piece, "\n", { plain = true })
+      local virt_lines = {}
+      for l = 2, #lines do
+        virt_lines[#virt_lines + 1] = { { expand(lines[l], buf), "TsugiGhost" } }
+      end
+      vim.api.nvim_buf_set_extmark(buf, ns, row - 1, col + i - 1, {
+        virt_text = { { expand(lines[1], buf), "TsugiGhost" } },
+        virt_text_pos = "inline",
+        virt_lines = #virt_lines > 0 and virt_lines or nil,
+        hl_mode = "combine",
+      })
+    end
   end
-  local lines = vim.split(text, "\n", { plain = true })
-  local virt_lines = {}
-  for i = 2, #lines do
-    virt_lines[#virt_lines + 1] = { { expand(lines[i], buf), "TsugiGhost" } }
-  end
-  vim.api.nvim_buf_set_extmark(buf, ns, row - 1, col, {
-    virt_text = { { expand(lines[1], buf), "TsugiGhost" } },
-    virt_text_pos = "inline",
-    virt_lines = #virt_lines > 0 and virt_lines or nil,
-    hl_mode = "combine",
-  })
 end
 
 ---@param buf? integer
