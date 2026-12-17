@@ -72,8 +72,9 @@ tests/          unit tests, run with nvim -l tests/run.lua
 - Format with `stylua lua bench tests`.
 - `lua-language-server --check .` must report no problems. It needs
   `VIMRUNTIME` set, see the README.
-- Benches read the server from `TSUGI_URL`. It is the maintainer's home
-  server (a llama.cpp router with one slot). Never commit its address.
+- Benches read the server from `TSUGI_URL` and its key from `TSUGI_API_KEY`.
+  It is the maintainer's home server (a llama.cpp router with one slot). Never
+  commit its address or key.
 - Never run two benches at once, or a bench while loading another model. They
   share one GPU, and latency numbers become garbage. Quality numbers are
   unaffected since decoding is greedy.

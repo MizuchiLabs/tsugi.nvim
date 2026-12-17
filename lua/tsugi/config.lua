@@ -5,6 +5,8 @@
 ---@class tsugi.Config
 local defaults = {
   url = "http://127.0.0.1:8080",
+  ---Sent as a bearer token, for a server started with --api-key.
+  api_key = os.getenv "TSUGI_API_KEY",
   model = "mellum2",
   ---@type table<string, tsugi.Model>
   models = {

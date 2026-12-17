@@ -35,15 +35,13 @@ function M.use_model(name)
   end
   config.model = name
   require("tsugi.engine").reset()
-  vim.system({
-    "curl",
+  local cmd = require("tsugi.http").curl {
     "-sf",
     config.url .. "/completion",
-    "-H",
-    "content-type: application/json",
     "-d",
     vim.json.encode { model = model.id, prompt = "\n", n_predict = 1 },
-  }, {}, function(res)
+  }
+  vim.system(cmd, {}, function(res)
     vim.schedule(function()
       vim.notify(("tsugi: %s %s"):format(name, res.code == 0 and "ready" or "failed to load"))
     end)

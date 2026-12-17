@@ -1,4 +1,16 @@
+local config = require "tsugi.config"
+
 local M = {}
+
+---@param args string[]
+---@return string[]
+function M.curl(args)
+  local cmd = { "curl", "-H", "content-type: application/json" }
+  if config.api_key then
+    vim.list_extend(cmd, { "-H", "authorization: Bearer " .. config.api_key })
+  end
+  return vim.list_extend(cmd, args)
+end
 
 ---Streams a llama.cpp /completion request. Callbacks run in a fast event context.
 ---@param url string
@@ -9,17 +21,7 @@ local M = {}
 function M.stream(url, body, on_chunk, on_exit)
   body.stream = true
   local pending = ""
-  return vim.system({
-    "curl",
-    "-sN",
-    "-X",
-    "POST",
-    url,
-    "-H",
-    "content-type: application/json",
-    "--data-binary",
-    "@-",
-  }, {
+  return vim.system(M.curl { "-sN", "-X", "POST", url, "--data-binary", "@-" }, {
     stdin = vim.json.encode(body),
     stdout = function(_, data)
       if not data then

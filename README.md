@@ -51,6 +51,9 @@ require("tsugi").setup {
   -- llama-server address. Router mode works, the model id picks the model.
   url = "http://127.0.0.1:8080",
 
+  -- Bearer token for a server started with --api-key.
+  api_key = os.getenv "TSUGI_API_KEY",
+
   -- Which entry of `models` to use.
   model = "mellum2",
   models = {
@@ -285,7 +288,8 @@ nvim -l bench/typing.lua --suite go --pairs true    # same, with an autopairs in
 nvim -l bench/typing.lua --rhythm bursty --pauses 0.25  # uneven key gaps, counts ghosts missing at a pause
 ```
 
-Benches talk to `TSUGI_URL` (default `http://127.0.0.1:8080`). Suites live in
+Benches talk to `TSUGI_URL` (default `http://127.0.0.1:8080`) and send
+`TSUGI_API_KEY` if set. Suites live in
 `bench/suites.lua`, results and open problems in `bench/RESULTS.md`. The `x-`
 suites are public repos pinned to a commit. They are fetched into `bench/cache`
 on first use (~600MB) and tell you whether a change helps on code that is not
